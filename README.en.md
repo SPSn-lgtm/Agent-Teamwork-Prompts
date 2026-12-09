@@ -1,0 +1,123 @@
+# Agent Teamwork Prompts
+
+[中文](README.md) | English
+
+A lightweight Markdown collaboration prompt and template suite for multi-agent shared-workspace workflows (such as Codex + Antigravity) and cross-window handoffs: two role prompts + three working collaboration files + one **on-demand project memory template ([`MEMORY.md`](templates/MEMORY.md))**, forming a **Plan → User Sign-off → Single-Topic Implementation → Independent Review → Rework or Delivery** loop.
+
+> Note: The prompt and template files under `prompts/` and `templates/` are currently written in Chinese (including codewords such as `你是新的 A` / `你是新的 B` and status labels). You can use them directly or localize them to your preferred language.
+
+## Quick Start (3 Steps)
+
+Everything in this repository is pure Markdown with zero runtime dependencies. You can start using it in 3 steps:
+
+1. **Download this repo**: Click `Code` → `Download ZIP` on GitHub and extract it, or clone via Git:
+   ```bash
+   git clone https://github.com/SPSn-lgtm/Agent-Teamwork-Prompts.git
+   ```
+2. **Add templates to your project**: First check whether the target repository root already has (or tracks in upstream Git) any same-named `AGENTS.md`, `PROJECT.md`, `HANDOFF.md`, or `MEMORY.md` before copying from [`templates/`](templates/). For your own repository, place them in the root (merge cleanly if an existing file is present). For external/open-source PRs, place untracked files in the root and exclude them via local `.git/info/exclude` as shown in [Adding to Your Project](#adding-to-your-project) — **if upstream already tracks any of those same-named files, never overwrite or modify them**; use the root `LOCAL_` prefix (or an outer folder) instead.
+3. **Run two AI windows serially** (e.g., Codex + Antigravity open on the same folder — **never edit files simultaneously**):
+   - **Agent A plans**: Paste [`prompts/agent-a.md`](prompts/agent-a.md) into Window A with your request at the end (for first-time onboarding, add a line asking it to initialize `MEMORY.md`), then confirm the plan.
+   - **Agent B implements**: Copy the dispatch prompt at the end of A's reply, paste [`prompts/agent-b.md`](prompts/agent-b.md) + that dispatch into Window B, and let it implement and test.
+   - **Agent A independently reviews**: Copy the review prompt from B's reply back to Window A to follow the full review flow below — running `git status -uall` (reading untracked new files directly), inspecting `git diff --cached` and `git diff` separately (plus branch diffs if committed), and re-running key checks — before you approve commit/push.
+
+> Token-saving tip: Routine implementation, review, and rework skip `MEMORY.md` by default. For replacing a window normally or recovering from a hallucinating window, see [Fresh-Window Takeover](#fresh-window-takeover-normal-handover--hallucination-stop-loss).
+
+## Background
+
+Different AI agents excel at different things: some are stronger at requirements alignment, architectural trade-offs, and strict code review, while others shine at focused coding and implementation debugging. However, letting a single agent run end-to-end often leads to blind spots, lost context across windows, or premature "done" claims without full verification.
+
+This project comes from real-world dual-tool collaboration (Codex + Antigravity) and open-source PR workflows: a lightweight, standardized Markdown protocol locks in **Plan with User Sign-off → Small Single-Topic Implementation → Independent Cross-Review**, letting multiple agents verify each other like a team; meanwhile, an on-demand [`MEMORY.md`](templates/MEMORY.md) solves the tension between helping fresh windows grasp the whole project quickly and avoiding wasted tokens on every routine turn.
+
+| Role | Default Responsibilities |
+| --- | --- |
+| [Agent A](prompts/agent-a.md) | Requirements alignment, architecture planning, and **independent review gating**. Never dispatches implementation before user sign-off; **strictly forbidden from self-review**, inspects staged and unstaged diffs separately, reads untracked files directly, re-runs key checks aligned to `HEAD`, and binds every pass verdict to the exact snapshot or commit inspected. |
+| [Agent B](prompts/agent-b.md) | **Focused implementation, self-testing, and rework fixes** following the confirmed plan. Stays strictly within a single topic, reuses existing code first, and verifies staged contents and branch diffs before committing or opening a PR. |
+
+Roles can be swapped on demand (even when swapped, independent review must always be executed by a party that did not write that code). Prompts define default responsibilities; the actual assignment for each turn is governed by your message.
+
+## Local Shared-Workspace Workflow
+
+```text
+Agent A (align goal / scope / acceptance criteria / architecture)
+   │  updates PROJECT.md + HANDOFF.md
+   ▼
+User Confirms Plan (no implementation before sign-off)
+   │  copy dispatch generated by A (first line declares Agent B)
+   ▼
+Agent B (verify source → single-topic implementation → test → inspect git diff --cached)
+   │  updates HANDOFF.md (sets next role to A, resets review status to 待复查) + review prompt
+   ▼
+Agent A (independent review: git status -uall + read untracked files + split diff --cached & diff + re-run on HEAD)
+   ├── Rework Needed (blocking vs optional items) ──▶ Agent B fixes (preserve log & reset to 待复查) ──▶ Re-review
+   └── Pass (bound strictly to reviewed snapshot or commit; gaps require user ack & stay 部分验证)
+         └──▶ check final branch git diff <base>...HEAD ──▶ push / open PR after user sign-off
+```
+
+> **Shared-Workspace Serial Rule**: Never let two agents modify the same workspace at the same time, or they will overwrite each other's uncommitted changes.
+
+### How Does the Next Agent Know Whether It Is A or B?
+
+Resolved by this **3-tier strict priority** with zero ambiguity:
+
+1. **Explicit task assignment in your message (highest priority)**: A role and task explicitly stated in the message body or under `本轮任务` directly **overrides prompt defaults and stale handoffs** (note any stale handoff state without blocking, pausing only if it hits a hard red line).
+2. **Pasted role prompt without overriding the role**: Uses the pasted prompt's default role alongside the current stage in `HANDOFF.md`; if the prompt's default role conflicts with `下一棒接手角色`, alert the user and confirm before editing.
+3. **Neither explicit dispatch nor pasted prompt** (e.g., `"按交接接着做"`): Claims the role from `下一棒接手角色` and `当前阶段` at the top of `HANDOFF.md`; only asks the user when those fields are empty or internally contradictory.
+
+## Adding to Your Project
+
+1. **Your own repository (collaboration docs committed)**: Copy [`AGENTS.md`](templates/AGENTS.md), [`PROJECT.md`](templates/PROJECT.md), and [`HANDOFF.md`](templates/HANDOFF.md) from [`templates/`](templates/) to your repository root (merge cleanly if an `AGENTS.md` already exists, preserving existing rules). Add optional [`MEMORY.md`](templates/MEMORY.md) when you want persistent project background and a directory map across sessions.
+2. **External or open-source repositories (collaboration docs excluded from PRs)**: Check whether upstream already tracks identically named files:
+   - **Upstream does NOT track** `AGENTS.md` / `PROJECT.md` / `HANDOFF.md` (and optional `MEMORY.md`): Copy them to the root and add them to local `.git/info/exclude` (affects only untracked files locally without touching `.gitignore`).
+   - **Upstream ALREADY tracks** files like `AGENTS.md`: **Never modify or stage upstream-tracked files.** Follow upstream's original `AGENTS.md`, name your personal collaboration docs `LOCAL_AGENTS.md`, `LOCAL_PROJECT.md`, `LOCAL_HANDOFF.md` (and optional `LOCAL_MEMORY.md`) in the root and exclude them via `.git/info/exclude` (or place them in an outer workspace folder and specify their paths in the dispatch), and never use `git add -f`. **Both role prompts bootstrap local rules by `explicit rule path > root LOCAL_AGENTS.md > root AGENTS.md` (while obeying upstream `AGENTS.md`), then select docs uniquely: decision/handoff files follow `explicit path > root LOCAL_*.md > root default files`; project memory follows `explicit path > path specified in valid active handoff > root LOCAL_MEMORY.md > root MEMORY.md` (so even a fresh window told only to follow the handoff inherits external memory paths without silently switching to another candidate file).**
+
+```powershell
+# Windows PowerShell — Case A: upstream does not track root collaboration docs (leading / anchors root only)
+Add-Content .git/info/exclude "`n/AGENTS.md`n/PROJECT.md`n/HANDOFF.md`n/MEMORY.md"
+
+# Windows PowerShell — Case B: upstream tracks same-named files (use LOCAL_ prefix to avoid conflict/pollution)
+Add-Content .git/info/exclude "`n/LOCAL_AGENTS.md`n/LOCAL_PROJECT.md`n/LOCAL_HANDOFF.md`n/LOCAL_MEMORY.md"
+```
+
+```bash
+# macOS / Linux / Git Bash — Case A: upstream does not track root collaboration docs
+printf '\n/AGENTS.md\n/PROJECT.md\n/HANDOFF.md\n/MEMORY.md\n' >> .git/info/exclude
+
+# macOS / Linux / Git Bash — Case B: upstream tracks same-named files
+printf '\n/LOCAL_AGENTS.md\n/LOCAL_PROJECT.md\n/LOCAL_HANDOFF.md\n/LOCAL_MEMORY.md\n' >> .git/info/exclude
+```
+
+> Two diff gates: Before `git commit`, inspect `git status -uall`, `git diff --cached --stat`, and the full `git diff --cached` content. Before `git push` or `gh pr create`, inspect `git diff --stat <base>...HEAD` and the full `git diff <base>...HEAD` content.
+
+3. Open Window A or B, paste [`prompts/agent-a.md`](prompts/agent-a.md) or [`prompts/agent-b.md`](prompts/agent-b.md), and append your current task (include the path if rule/doc files live in an outer folder).
+4. When handing off across web chats or machines, sync the workspace/branch or paste the 3 regular Markdown docs and diffs in chat; **if the turn needs `MEMORY.md` (especially if stored outside the repo or excluded via `.git/info/exclude`), sync or paste the needed memory content directly** so the receiving window isn't blocked by an unreachable local path.
+
+## What Each of the Four Files Does
+
+| File | Purpose & Contents | When to Update |
+| --- | --- | --- |
+| [`AGENTS.md`](templates/AGENTS.md) | **Part 1 (Multi-Agent Collaboration)**: `LOCAL_*.md` discovery rules, 3-tier role priority, serial handoff, 4 independent status dimensions, split staged/unstaged & `HEAD`-aligned review rules, fresh-window takeover protocol, local environment pitfalls. **Part 2 (GitHub & Open-Source PRs)**: single-topic PRs, push/PR red lines, non-polluting local doc rules, two-gate diff checks. | When workflow rules or local env pitfalls change |
+| [`PROJECT.md`](templates/PROJECT.md) | Current topic goals, acceptance criteria, confirmed architecture (tracking 4 independent dimensions: Design / Implementation / Verification / Review + explicit partial verification gaps), `Reproduced` vs `Found in Source, Pending Reproduction` issues, and test commands. | When goals or architecture decisions change |
+| [`HANDOFF.md`](templates/HANDOFF.md) | Top header (`上一棒角色` / `下一棒接手角色` / `当前阶段`), current single-topic scope, real executed commands & observed results, append-only per-round review/rework logs (bound to exact target, invalidated by any edit), and first-line role-declared next dispatch. | On every handoff, review, commit, or rework |
+| [`MEMORY.md`](templates/MEMORY.md) | **Skipped by default, read on demand (saves tokens)**: project background & positioning (problem, target users, deliverables, non-goals), tech stack & directory map, global constraints, and milestone decisions. Skipped even in fresh windows when the trio is sufficient; read only when explicitly requested or on first onboarding/new topic lacking global context. | On initial onboarding and milestone deliveries |
+
+## Prompt Examples
+
+- **Initial onboarding or fresh-window project kickoff**: Paste [`prompts/agent-a.md`](prompts/agent-a.md) in Window A and append:
+
+> 先读 `MEMORY.md` 了解项目背景、目录地图与历史决策（首次使用则扫描仓库先建档 `MEMORY.md`），再核对设置页和存储模块，梳理“设置导出”的单主题范围、验收条件与接口方案，写入 PROJECT.md 与 HANDOFF.md，等我确认后再给 B 派活。
+
+*(English gloss: "Read `MEMORY.md` first for project background, directory map, and prior decisions — or scan the repo to initialize `MEMORY.md` on first use — then inspect the settings page and storage module, write the single-topic scope, acceptance criteria, and interface plan for 'settings export' into `PROJECT.md` and `HANDOFF.md`, and wait for my confirmation before dispatching Agent B.")*
+
+- **Routine implementation & review handoffs (skipping `MEMORY.md` to save tokens)**: Once the plan is confirmed, copy A's dispatch (which starts by declaring Agent B), paste [`prompts/agent-b.md`](prompts/agent-b.md) into Window B, and later copy B's review prompt back to Window A. See the full 4-round walkthrough: [Settings Export 4-Round Walkthrough](examples/settings-export.md).
+
+## Fresh-Window Takeover (Normal Handover & Hallucination Stop-Loss)
+
+Whether you are rotating to a fresh window normally or stopping a long conversation that started hallucinating (**never let a hallucinating old window write a handoff summary**), one codeword starts a safe takeover where the new window audits read-only first, summarizes its understanding, and **waits for your confirmation before editing any file or updating handoffs**:
+
+- **When root `AGENTS.md` itself contains this takeover rule AND your tool auto-loads root `AGENTS.md` (e.g., Codex)**: You can send the bare codeword `你是新的 A` or `你是新的 B` directly in a fresh window.
+- **When using `LOCAL_AGENTS.md` / an outer rule file, an upstream `AGENTS.md` without this rule, or a window that does not auto-load root `AGENTS.md` (such as a blank window without workspace rules)**: **Do NOT send only the bare codeword** — send `读 LOCAL_AGENTS.md，你是新的 A` (or `读 AGENTS.md，你是新的 A` / include the rule file path), or paste [`agent-a.md`](prompts/agent-a.md) / [`agent-b.md`](prompts/agent-b.md) with `你是新的 A` / `你是新的 B` at the end (and also include the rule path when pasting if the rule file lives outside the repository).
+
+Upon receiving the codeword, the new window stays **strictly read-only**, outputs 3 checks, and **waits for your explicit confirmation before acting (for both normal handovers and abnormal stop-loss takeovers)**:
+1. **Understanding of project & current goal** (2–4 sentences in its own words covering scope and key acceptance criteria, so you can verify it truly understands the project);
+2. **Real workspace & handoff audit** (treats old `HANDOFF.md` as an unverified clue; inspects `git status -uall`, `git diff --cached`, `git diff`, and branch diffs);
+3. **Next step or 3-way stop-loss options (awaiting your confirmation)**: If everything is clean and consistent with the real code, propose the next step and wait for your confirmation before continuing. Even if `git status -uall` is clean, contradictions between handoffs and code/branch diffs, failed key checks, suspicious commits on the branch, or user reports of hallucination all trigger the 3-way stop-loss — `keep & fix forward` / `partial rollback or revise commit` / `clean restart` — for user sign-off (note that ordinary `git stash` excludes untracked files, so confirm scope with the user if untracked business files exist and verify via `git status -uall`). On any abnormal takeover regardless of which of the 3 options is chosen (explicitly including `keep & fix forward`), once confirmed the agent must first reset stale passed states, unverified verification statuses, and stale dispatches in `PROJECT.md` / `HANDOFF.md`; after **any** Git stop-loss operation (`git stash`, rollback, commit reset — regardless of whether code changed), re-check the final working tree's `HANDOFF.md` and `PROJECT.md` and restore any stashed/overwritten reset records or statuses; and whenever stop-loss modifies code (whether collaboration docs are tracked in Git or not), re-evaluate `实现状态` and `验证状态` strictly against the post-stop-loss final code (never carry over pre-stop-loss verification conclusions; mark `未验证` if not re-tested on the final code).

@@ -1,6 +1,24 @@
 # Agent Teamwork Prompts
 
+中文 | [English](README.en.md)
+
 面向多 Agent 本地同工作区（如 Codex + Antigravity）及跨窗口接力的轻量协作提示词与模板：两份角色提示词 + 三份常规协作文件 + 一份**按需读取的项目记忆模板（[`MEMORY.md`](templates/MEMORY.md)）**，形成 **「定方案 → 确认 → 单主题实现 → 独立复查 → 返工或交付」** 闭环。
+
+## 快速上手（3 步下载使用）
+
+全仓库为纯 Markdown 文件，零依赖，3 步即可在任意项目跑起来：
+
+1. **下载本仓库**：在 GitHub 页面点击 `Code` → `Download ZIP` 解压，或直接克隆：
+   ```bash
+   git clone https://github.com/SPSn-lgtm/Agent-Teamwork-Prompts.git
+   ```
+2. **放入目标项目**：先检查目标仓库根目录是否已有（或被上游 Git 跟踪了）同名的 `AGENTS.md`、`PROJECT.md`、`HANDOFF.md` 或 `MEMORY.md`，再按情况复制 [`templates/`](templates/) 下的模板——自有项目直接放入根目录（已有同名文件按结构合并）；给外部/开源仓库提 PR 且不想入库时，未跟踪的同名文件放根目录，**凡上游已跟踪任意同名文件则绝不覆盖或修改上游文件**，须改用根目录 `LOCAL_` 前缀（或外层目录）并按下方「[放到你的项目里](#放到你的项目里)」写入本地 `.git/info/exclude`。
+3. **开两个 AI 窗口串行接力**（如 Codex + Antigravity 打开同一目录，**严禁并行改代码**）：
+   - **A 定方案**：在 A 窗口粘贴 [`prompts/agent-a.md`](prompts/agent-a.md) 并在末尾写明需求（首次使用可附一句先建档 `MEMORY.md`），等方案确认；
+   - **B 写代码**：复制 A 回复末尾的派活指令，在 B 窗口粘贴 [`prompts/agent-b.md`](prompts/agent-b.md) + 派活指令专注实现并自测；
+   - **A 独立复查**：复制 B 回复末尾的复查指令回给 A，按下方完整复查流程运行 `git status -uall`（直接阅读未跟踪新文件）、分开核对 `git diff --cached` 与 `git diff`（已有提交再查分支差异）并独立复跑检查，通过后由你确认提交/推送。
+
+> 省 Token 提示：日常实现、复查与返工默认跳过 `MEMORY.md`。需要换新窗口或旧窗说胡话止损时，见下方「[换新窗口接管](#换新窗口接管正常换窗--防说胡话)」。
 
 ## 项目背景
 
@@ -51,11 +69,19 @@ Agent A（独立复查：git status -uall + 读新文件 + 分查 diff --cached 
    - **上游已跟踪**同名文件（例如上游自带 `AGENTS.md`）：**严禁修改或暂存上游文件**；遵守上游原规范，将个人协作文档命名为根目录 `LOCAL_AGENTS.md`、`LOCAL_PROJECT.md`、`LOCAL_HANDOFF.md`（及可选 `LOCAL_MEMORY.md`）后写入 `.git/info/exclude`（或放到外层工作区目录并在派活指令中写明路径），绝不使用 `git add -f`。**两个角色提示词会先引导按「本轮显式指定规则路径 > 根目录 `LOCAL_AGENTS.md` > 根目录 `AGENTS.md`」读取协作规则，再按规则自动选定文档：决策与交接按「本轮消息显式指定路径 > 根目录 `LOCAL_*.md` > 根目录默认文件」选定；项目记忆按「本轮消息显式指定路径 > 有效交接中上一棒派活指定的路径 > 根目录 `LOCAL_MEMORY.md` > 根目录 `MEMORY.md`」选定（即使新窗口仅说“按交接接着做”，也能沿用上一棒留在有效交接里的外部路径；先遵守上游 `AGENTS.md` 且绝不修改上游已跟踪文件）。**
 
 ```powershell
-# 示例 A：上游未跟踪根目录协作文档时（前导 / 仅匹配仓库根目录，不影响子目录同名文件）
+# Windows PowerShell — 示例 A：上游未跟踪根目录协作文档时（前导 / 仅匹配仓库根目录，不影响子目录同名文件）
 Add-Content .git/info/exclude "`n/AGENTS.md`n/PROJECT.md`n/HANDOFF.md`n/MEMORY.md"
 
-# 示例 B：上游已跟踪同名文件时（使用根目录 LOCAL_ 前缀避免冲突与污染）
+# Windows PowerShell — 示例 B：上游已跟踪同名文件时（使用根目录 LOCAL_ 前缀避免冲突与污染）
 Add-Content .git/info/exclude "`n/LOCAL_AGENTS.md`n/LOCAL_PROJECT.md`n/LOCAL_HANDOFF.md`n/LOCAL_MEMORY.md"
+```
+
+```bash
+# macOS / Linux / Git Bash — 示例 A：上游未跟踪根目录协作文档时
+printf '\n/AGENTS.md\n/PROJECT.md\n/HANDOFF.md\n/MEMORY.md\n' >> .git/info/exclude
+
+# macOS / Linux / Git Bash — 示例 B：上游已跟踪同名文件时
+printf '\n/LOCAL_AGENTS.md\n/LOCAL_PROJECT.md\n/LOCAL_HANDOFF.md\n/LOCAL_MEMORY.md\n' >> .git/info/exclude
 ```
 
 > 两道防线：`git commit` 前必须看 `git status -uall`、`git diff --cached --stat` 并复核 `git diff --cached` 实际内容；`git push` / `gh pr create` 前必须核对 `git diff --stat <base>...HEAD` 与 `git diff <base>...HEAD` 实际内容。
